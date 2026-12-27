@@ -1,0 +1,218 @@
+// Usuarios y órdenes en línea. El maestro crea; cada usuario recibe las suyas.
+(function(){
+const VARS=['PAU','JERSEY','LOBO','MC','SP','CORT','EMP','SUN','GALA','ALL'];
+const FIELDS=[['orchard','Huerta','Orchard'],['date','Fecha de aplicación','Application date','date'],['author','Elaboró la orden','Order prepared by'],['block','Bloque a tratar','Block to treat'],['tractor','Tractor','Tractor'],['sprinkler','Modelo de aspersor','Sprayer model'],['calibration','Calibración y chorros','Calibration and nozzles','area'],['water','Fuente de agua','Water source'],['notes','Instrucciones','Instructions','area']];
+const t=tr;
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const cfg=window.VERGER_CONFIG||{};
+const ready=!!(cfg.url&&cfg.key&&window.supabase);
+const db=ready?supabase.createClient(cfg.url,cfg.key):null;
+const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const write=(k,v)=>{try{v===null?localStorage.removeItem(k):localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const saved=read('vuCache',null);
+let me=saved?.me||null,users=saved?.users||[],orders=saved?.orders||[],view={name:'list'},offline=false,first=false,filter='all';
+const cache=()=>write('vuCache',me&&{me,users,orders});
+const forget=()=>{me=null;users=[];orders=[];filter='all';cache()};
+
+const panel=document.createElement('section');panel.id='ordersPanel';panel.className='panel hidden no-print';
+document.querySelector('main').insertBefore(panel,$('paper'));
+const navBtn=document.createElement('button');navBtn.id='ordersBtn';navBtn.type='button';navBtn.onclick=()=>{show({name:'list'});refresh()};
+document.querySelector('nav').insertBefore(navBtn,$('langToggle'));
+
+const isMaster=()=>me&&me.role==='master';
+const nameOf=id=>(users.find(u=>u.id===id)||(me&&me.id===id?me:{})).name||'';
+const full=rec=>({...rec.data,operator:nameOf(rec.assigned_to),variety:rec.data.variety||[],products:rec.data.products||[]});
+const queue=()=>read('vuDoneQueue',[]);
+// Lo marcado sin conexión se muestra ya como hecho.
+const isDone=rec=>{const q=queue().find(x=>x.id===rec.id&&x.seen===rec.updated_at);return q?q.done:!!rec.completed_at};
+
+async function flush(userId){
+ for(const q of queue()){
+  if(q.user!==userId)continue;
+  const r=await db.rpc('complete_order',{order_id:q.id,done:q.done,seen:q.seen});
+  if(r.error)throw r.error;
+  write('vuDoneQueue',queue().filter(x=>!(x.id===q.id&&x.seen===q.seen&&x.done===q.done)));
+ }
+}
+function mark(rec,done){
+ write('vuDoneQueue',[...queue().filter(x=>x.id!==rec.id),{id:rec.id,seen:rec.updated_at,done,user:me.id}]);
+ refresh();
+}
+// La llama el reporte al compartirse. El identificador lleva la versión de la orden.
+window.orderDone=key=>{
+ const [id,seen]=String(key||'').split('|');
+ if(me&&orders.some(o=>o.id===id&&o.assigned_to===me.id))mark({id,updated_at:seen},true);
+};
+
+async function ask(body){
+ const r=await db.functions.invoke('usuarios',{body});
+ if(!r.error)return r.data;
+ let code='';try{code=(await r.error.context.json()).error}catch(e){}
+ throw new Error(code||r.error.message);
+}
+const problem=e=>{const m=String(e?.message||e);
+ return /already|registered|exists/i.test(m)?t('Ese correo ya está dado de alta.','That email is already registered.')
+ :/password/i.test(m)?t('La contraseña no se aceptó. Usa 8 caracteres o más.','The password was not accepted. Use 8 or more characters.')
+ :/email/i.test(m)?t('El correo no es válido.','The email is not valid.')
+ :t('No se pudo completar. Revisa tu conexión.','Could not complete. Check your connection.')};
+
+let running=null;
+function refresh(){return running||(running=load().finally(()=>running=null))}
+async function load(){
+ if(!ready)return;
+ try{
+  const s=await db.auth.getSession();if(s.error)throw s.error;
+  if(!s.data.session){if(me)forget();first=(await ask({action:'status'})).first;offline=false}
+  else{
+   const uid=s.data.session.user.id;
+   await flush(uid);
+   const p=await db.from('profiles').select('*');if(p.error)throw p.error;
+   const mine=p.data.find(u=>u.id===uid);
+   if(!mine||!mine.active){await db.auth.signOut({scope:'local'});forget();alert(t('Este usuario no está dado de alta o está desactivado.','This user is not registered or is disabled.'))}
+   else{const o=await db.from('orders').select('*').order('created_at',{ascending:false});if(o.error)throw o.error;me=mine;users=p.data;orders=o.data;offline=false;cache()}
+  }
+ }catch(e){offline=true}
+ // No borra lo que se está escribiendo.
+ const typing=panel.contains(document.activeElement)&&document.activeElement.matches('input,textarea,select');
+ if(!panel.classList.contains('hidden')&&view.name==='list'&&!typing)render();else navLabel();
+}
+function navLabel(){
+ const seen=read('vuSeen',[]);
+ const n=me&&!isMaster()?orders.filter(o=>!isDone(o)&&!seen.includes(o.id+'|'+o.updated_at)).length:0;
+ navBtn.textContent=t('Órdenes','Orders')+(n?' ('+n+')':'');
+}
+const markSeen=rec=>{const s=read('vuSeen',[]),k=rec.id+'|'+rec.updated_at;if(!s.includes(k))write('vuSeen',[...s,k].slice(-500))};
+function show(v){view=v;$('formPanel').classList.add('hidden');$('savedPanel').classList.add('hidden');panel.classList.remove('hidden');render();window.scrollTo(0,0)}
+function button(label,fn,secondary){const b=document.createElement('button');b.type='button';b.textContent=label;if(secondary)b.className='secondary';b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){alert(problem(e))}b.disabled=false};return b}
+function bar(...buttons){const d=document.createElement('div');d.className='actions';d.append(...buttons);panel.appendChild(d)}
+const back=()=>button(t('Volver a órdenes','Back to orders'),()=>show({name:'list'}),true);
+function row(title,sub,...buttons){const d=document.createElement('div');d.className='report';d.innerHTML='<div><strong>'+esc(title)+'</strong><small>'+esc(sub)+'</small></div>';const a=document.createElement('div');a.className='report-actions';a.append(...buttons);d.appendChild(a);panel.appendChild(d)}
+const field=(id,label,type)=>'<label class="field">'+label+'<input id="'+id+'" type="'+(type||'text')+'" autocapitalize="'+(type?'off':'words')+'" autocomplete="off"></label>';
+const val=id=>$(id).value.trim();
+const check=r=>{if(r.error)throw r.error};
+
+function lines(o){
+ const out=[];FIELDS.forEach(([k,es,en])=>{if(o[k])out.push([t(es,en),o[k]])});
+ if(o.operator)out.unshift([t('Trabajador asignado','Assigned worker'),o.operator]);
+ if(o.variety.length)out.push([t('Variedades','Varieties'),o.variety.join(', ')]);
+ o.products.forEach((p,i)=>{if(p.name||p.mix||p.qty)out.push([t('Producto ','Product ')+(i+1),[p.name,p.mix&&t('mezcla en tanque: ','tank mix: ')+p.mix,p.qty&&t('por hectárea: ','per hectare: ')+p.qty].filter(Boolean).join(' · ')])});
+ return out;
+}
+
+function renderAccess(){
+ if(first){
+  panel.innerHTML='<h2>'+t('Crear usuario maestro','Create the master user')+'</h2><p class="muted">'+t('Es la primera vez. Quien se registre aquí elaborará las órdenes y dará de alta a los demás.','First time setup. Whoever registers here will create orders and add the other users.')+'</p><div class="grid">'+field('new-name',t('Nombre','Name'))+field('new-email',t('Correo','Email'),'email')+field('new-pass',t('Contraseña (mínimo 8)','Password (min. 8)'),'password')+'</div>';
+  bar(button(t('Crear usuario maestro','Create the master user'),async()=>{
+   const name=val('new-name'),email=val('new-email'),password=$('new-pass').value;
+   if(!name||!email||password.length<8){alert(t('Completa nombre, correo y una contraseña de 8 caracteres o más.','Enter name, email and a password of 8+ characters.'));return}
+   await ask({action:'first',name,email,password});first=false;
+   check(await db.auth.signInWithPassword({email,password}));document.activeElement.blur();await refresh();show({name:'list'});
+  }));
+  return;
+ }
+ panel.innerHTML='<h2>'+t('Iniciar sesión','Sign in')+'</h2><p class="muted">'+t('Entra para recibir tus órdenes. Los reportes se pueden hacer sin iniciar sesión.','Sign in to receive your orders. Reports can be made without signing in.')+'</p><div class="grid">'+field('login-email',t('Correo','Email'),'email')+field('login-pass',t('Contraseña','Password'),'password')+'</div>';
+ bar(button(t('Entrar','Log in'),async()=>{
+  const r=await db.auth.signInWithPassword({email:val('login-email'),password:$('login-pass').value});
+  if(r.error){alert(t('Correo o contraseña incorrectos, o no hay conexión.','Wrong email or password, or no connection.'));return}
+  document.activeElement.blur();await refresh();show({name:'list'});
+ }));
+}
+
+function renderUsers(){
+ panel.innerHTML='<h2>'+t('Usuarios','Users')+'</h2><div class="grid">'+field('new-name',t('Nombre','Name'))+field('new-email',t('Correo','Email'),'email')+field('new-pass',t('Contraseña (mínimo 8)','Password (min. 8)'),'text')+'</div>';
+ bar(button(t('Dar de alta','Add user'),async()=>{
+  const name=val('new-name'),email=val('new-email'),password=$('new-pass').value;
+  if(!name||!email||password.length<8){alert(t('Completa nombre, correo y una contraseña de 8 caracteres o más.','Enter name, email and a password of 8+ characters.'));return}
+  await ask({action:'create',name,email,password});document.activeElement.blur();
+  alert(t('Usuario dado de alta. Entrégale su correo y contraseña.','User added. Give them their email and password.'));await refresh();render();
+ }),back());
+ users.filter(u=>u.role==='worker').forEach(u=>row(u.name,u.email+(u.active?'':' · '+t('Desactivado','Disabled')),
+  button(t('Contraseña','Password'),async()=>{const password=prompt(t('Nueva contraseña (mínimo 8) para ','New password (min. 8) for ')+u.name);if(password===null)return;await ask({action:'password',id:u.id,password});alert(t('Contraseña cambiada.','Password changed.'))}),
+  button(u.active?t('Desactivar','Disable'):t('Activar','Enable'),async()=>{check(await db.from('profiles').update({active:!u.active}).eq('id',u.id));await refresh();render()})));
+}
+
+function renderEdit(){
+ const rec=view.row,o=rec.data;
+ panel.innerHTML='<h2>'+t('Elaborar orden','Create order')+'</h2><label class="field">'+t('Enviar a','Send to')+'<select id="or-user"><option value="">—</option>'+users.filter(u=>u.role==='worker'&&u.active).map(u=>'<option value="'+esc(u.id)+'"'+(u.id===rec.assigned_to?' selected':'')+'>'+esc(u.name)+'</option>').join('')+'</select></label><div class="grid" style="margin-top:10px">'+FIELDS.map(([k,es,en,type])=>'<label class="field'+(type==='area'?' full':'')+'">'+t(es,en)+(type==='area'?'<textarea id="or-'+k+'">'+esc(o[k])+'</textarea>':'<input id="or-'+k+'" type="'+(type||'text')+'" value="'+esc(o[k])+'">')+'</label>').join('')+'</div><div class="field" style="margin-top:12px">'+t('Variedades','Varieties')+'<div class="checks">'+VARS.map(v=>'<label><input type="checkbox" name="or-variety" value="'+v+'"'+((o.variety||[]).includes(v)?' checked':'')+'> '+v+'</label>').join('')+'</div></div>'+[0,1,2,3,4].map(i=>{const p=(o.products||[])[i]||{};return '<h2 style="margin:16px 0 8px">'+t('Producto ','Product ')+(i+1)+'</h2><div class="grid">'+[['name','Nombre','Name'],['mix','Mezcla en tanque','Tank mix'],['qty','Cantidad por hectárea','Quantity per hectare']].map(([k,es,en])=>'<label class="field">'+t(es,en)+'<input id="or-'+k+i+'" value="'+esc(p[k])+'"></label>').join('')+'</div>'}).join('');
+ bar(button(t('Guardar y enviar','Save and send'),async()=>{
+  const data={};FIELDS.forEach(([k])=>data[k]=val('or-'+k));const assigned_to=$('or-user').value;
+  if(!assigned_to||!data.orchard){alert(t('Elige el usuario y escribe la huerta.','Choose the user and enter the orchard.'));return}
+  data.variety=[...document.querySelectorAll('input[name="or-variety"]:checked')].map(x=>x.value);
+  data.products=[0,1,2,3,4].map(i=>({name:val('or-name'+i),mix:val('or-mix'+i),qty:val('or-qty'+i)}));
+  check(rec.id?await db.from('orders').update({assigned_to,data}).eq('id',rec.id):await db.from('orders').insert({assigned_to,data}));
+  window.rememberValues?.(data);document.activeElement.blur();alert(t('Orden enviada.','Order sent.'));show({name:'list'});await refresh();
+ }),back());
+}
+
+function renderDetail(){
+ const rec=view.row,o=full(rec),done=isDone(rec);
+ panel.innerHTML='<h2>'+t('Orden de fumigación','Spray order')+'</h2><p class="muted">'+(done?t('Completada','Completed'):t('Pendiente','Pending'))+'</p>'+lines(o).map(([a,b])=>'<p style="margin:0 0 10px;white-space:pre-wrap"><b>'+esc(a)+':</b> '+esc(b)+'</p>').join('');
+ const actions=[];
+ if(!isMaster()){
+  actions.push(button(t('Crear reporte con esta orden','Start report from this order'),()=>toReport(o,rec)));
+  if(done)actions.push(button(t('Volver a pendientes','Move back to pending'),()=>{mark(rec,false);show({name:'list'})},true));
+ }else{
+  actions.push(button(t('Compartir PDF','Share PDF'),()=>window.shareOrderPdf(o)),
+   button(t('Editar','Edit'),()=>show({name:'edit',row:rec}),true),
+   button(t('Duplicar','Duplicate'),()=>show({name:'edit',row:{assigned_to:rec.assigned_to,data:{...rec.data,date:today()}}}),true));
+  if(done)actions.push(button(t('Volver a pendientes','Move back to pending'),()=>{mark(rec,false);show({name:'list'})},true));
+  actions.push(button(t('Borrar','Delete'),async()=>{if(!confirm(t('¿Borrar esta orden?','Delete this order?')))return;check(await db.from('orders').delete().eq('id',rec.id));orders=orders.filter(x=>x.id!==rec.id);show({name:'list'});await refresh()},true));
+ }
+ bar(...actions,back());
+}
+
+function renderList(){
+ const done=!!view.done;
+ panel.innerHTML='<h2>'+(done?t('Órdenes completadas','Completed orders'):t('Órdenes pendientes','Pending orders'))+'</h2><p class="muted">'+esc(me.name)+(isMaster()?' · '+t('Maestro','Master'):'')+(offline?' · '+t('Sin conexión: se muestra lo último recibido','Offline: showing last received'):'')+'</p>';
+ const count=orders.filter(isDone).length,top=[];
+ if(done)top.push(button(t('Ver pendientes','Show pending'),()=>show({name:'list'}),true));
+ else{
+  if(isMaster())top.push(button(t('＋ Elaborar orden','＋ Create order'),()=>show({name:'edit',row:{data:{date:today(),author:me.name}}})),button(t('Usuarios','Users'),()=>show({name:'users'}),true));
+  if(count)top.push(button(t('Completadas','Completed')+' ('+count+')',()=>show({name:'list',done:true}),true));
+ }
+ top.push(button(t('Actualizar','Refresh'),async()=>{await refresh();render()},true),button(t('Cerrar sesión','Sign out'),async()=>{
+  if(queue().some(q=>q.user===me.id)&&!confirm(t('Hay órdenes completadas sin enviar. Se enviarán cuando vuelvas a entrar. ¿Cerrar sesión?','Some completed orders are not sent yet. They will be sent when you sign in again. Sign out?')))return;
+  await db.auth.signOut({scope:'local'});forget();render();refresh();
+ },true));
+ bar(...top);
+ let list=orders.filter(o=>isDone(o)===done);
+ if(isMaster()){
+  const workers=users.filter(u=>u.role==='worker');
+  if(filter!=='all'&&!workers.some(u=>u.id===filter))filter='all';
+  const label=document.createElement('label');label.className='field';label.style.marginTop='14px';label.textContent=t('Trabajador asignado','Assigned worker');
+  const select=document.createElement('select');select.id='workerFilter';select.add(new Option(t('Todos','All')+' ('+list.length+')','all'));
+  workers.forEach(u=>select.add(new Option(u.name+' ('+list.filter(o=>o.assigned_to===u.id).length+')',u.id,false,u.id===filter)));
+  select.onchange=()=>{filter=select.value;select.blur();render()};label.appendChild(select);panel.appendChild(label);
+  if(filter!=='all')list=list.filter(o=>o.assigned_to===filter);
+ }
+ if(!list.length)panel.insertAdjacentHTML('beforeend','<p class="muted">'+(done?t('No hay órdenes completadas.','There are no completed orders.'):t('No hay órdenes pendientes.','There are no pending orders.'))+'</p>');
+ list.forEach(rec=>row(rec.data.orchard,(rec.data.date||'')+(isMaster()?' · '+nameOf(rec.assigned_to):''),button(t('Abrir','Open'),()=>{if(!isMaster())markSeen(rec);show({name:'detail',row:rec})})));
+}
+
+function render(){
+ navLabel();
+ if(!ready){panel.innerHTML='<h2>'+t('Órdenes','Orders')+'</h2><p>'+t('Falta conectar la base de datos.','The database is not connected yet.')+'</p>';return}
+ if(!me){renderAccess();return}
+ if(view.name==='users'&&isMaster())renderUsers();
+ else if(view.name==='edit'&&isMaster())renderEdit();
+ else if(view.name==='detail')renderDetail();
+ else{view={name:'list',done:view.done};renderList()}
+}
+function toReport(o,rec){
+ newReport();
+ const set=(id,v)=>$(id).value=v||'';
+ ['orchard','operator','block','tractor','sprinkler','calibration','water'].forEach(k=>set(k,o[k]));
+ (o.products||[]).forEach((p,i)=>{set('p'+(i+1),p.name);set('mix'+(i+1),p.mix);set('qty'+(i+1),p.qty)});
+ document.querySelectorAll('input[name="variety"]').forEach(x=>x.checked=(o.variety||[]).includes(x.value));
+ window.startOrderReport?.({...o,id:rec.id+'|'+rec.updated_at});
+}
+const wrap=(name,after)=>{const f=window[name];window[name]=function(...a){const r=f.apply(this,a);after();return r}};
+['newReport','showForm','showSaved'].forEach(n=>wrap(n,()=>panel.classList.add('hidden')));
+wrap('applyLanguage',()=>{if(panel.classList.contains('hidden')||view.name==='edit'||view.name==='users')navLabel();else render()});
+// Sin sesión se muestra primero el acceso.
+addEventListener('load',()=>{if(ready&&!me)show({name:'list'});refresh()});
+render();
+addEventListener('online',refresh);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+setInterval(()=>{if(!document.hidden&&me)refresh()},60000);
+})();
