@@ -19,7 +19,9 @@ document.querySelector('main').insertBefore(panel,$('paper'));
 const navBtn=document.createElement('button');navBtn.id='ordersBtn';navBtn.type='button';navBtn.onclick=()=>{show({name:'list'});refresh()};
 document.querySelector('nav').insertBefore(navBtn,$('langToggle'));
 
-const isMaster=()=>me&&me.role==='master';
+// Maestro y usuarios de órdenes tienen los mismos permisos.
+const isManager=()=>me&&(me.role==='master'||me.role==='orders');
+const roleName=r=>r==='master'?t('Maestro','Master'):r==='orders'?t('Usuario de órdenes','Order user'):t('Fumigador','Applicator');
 const nameOf=id=>(users.find(u=>u.id===id)||(me&&me.id===id?me:{})).name||'';
 const full=rec=>({...rec.data,operator:nameOf(rec.assigned_to),variety:rec.data.variety||[],products:rec.data.products||[]});
 const queue=()=>read('vuDoneQueue',[]);
@@ -78,7 +80,7 @@ async function load(){
 }
 function navLabel(){
  const seen=read('vuSeen',[]);
- const n=me&&!isMaster()?orders.filter(o=>!isDone(o)&&!seen.includes(o.id+'|'+o.updated_at)).length:0;
+ const n=me&&!isManager()?orders.filter(o=>!isDone(o)&&!seen.includes(o.id+'|'+o.updated_at)).length:0;
  navBtn.textContent=t('Órdenes','Orders')+(n?' ('+n+')':'');
 }
 const markSeen=rec=>{const s=read('vuSeen',[]),k=rec.id+'|'+rec.updated_at;if(!s.includes(k))write('vuSeen',[...s,k].slice(-500))};
@@ -119,14 +121,15 @@ function renderAccess(){
 }
 
 function renderUsers(){
- panel.innerHTML='<h2>'+t('Usuarios','Users')+'</h2><div class="grid">'+field('new-name',t('Nombre','Name'))+field('new-email',t('Correo','Email'),'email')+field('new-pass',t('Contraseña (mínimo 8)','Password (min. 8)'),'text')+'</div>';
+ panel.innerHTML='<h2>'+t('Usuarios','Users')+'</h2><div class="grid"><label class="field">'+t('Tipo de usuario','User type')+'<select id="new-role"><option value="">'+t('Selecciona…','Select…')+'</option><option value="worker">'+roleName('worker')+'</option><option value="orders">'+roleName('orders')+'</option></select></label>'+field('new-name',t('Nombre','Name'))+field('new-email',t('Correo','Email'),'email')+field('new-pass',t('Contraseña (mínimo 8)','Password (min. 8)'),'text')+'</div>';
  bar(button(t('Dar de alta','Add user'),async()=>{
-  const name=val('new-name'),email=val('new-email'),password=$('new-pass').value;
+  const role=$('new-role').value,name=val('new-name'),email=val('new-email'),password=$('new-pass').value;
+  if(!role){alert(t('Selecciona si es fumigador o usuario de órdenes.','Select applicator or order user.'));return}
   if(!name||!email||password.length<8){alert(t('Completa nombre, correo y una contraseña de 8 caracteres o más.','Enter name, email and a password of 8+ characters.'));return}
-  await ask({action:'create',name,email,password});document.activeElement.blur();
+  await ask({action:'create',role,name,email,password});document.activeElement.blur();
   alert(t('Usuario dado de alta. Entrégale su correo y contraseña.','User added. Give them their email and password.'));await refresh();render();
  }),back());
- users.filter(u=>u.role==='worker').forEach(u=>row(u.name,u.email+(u.active?'':' · '+t('Desactivado','Disabled')),
+ users.filter(u=>u.role!=='master'&&u.id!==me.id).sort((a,b)=>a.role.localeCompare(b.role)||a.name.localeCompare(b.name)).forEach(u=>row(u.name,roleName(u.role)+' · '+u.email+(u.active?'':' · '+t('Desactivado','Disabled')),
   button(t('Contraseña','Password'),async()=>{const password=prompt(t('Nueva contraseña (mínimo 8) para ','New password (min. 8) for ')+u.name);if(password===null)return;await ask({action:'password',id:u.id,password});alert(t('Contraseña cambiada.','Password changed.'))}),
   button(u.active?t('Desactivar','Disable'):t('Activar','Enable'),async()=>{check(await db.from('profiles').update({active:!u.active}).eq('id',u.id));await refresh();render()})));
 }
@@ -148,7 +151,7 @@ function renderDetail(){
  const rec=view.row,o=full(rec),done=isDone(rec);
  panel.innerHTML='<h2>'+t('Orden de fumigación','Spray order')+'</h2><p class="muted">'+(done?t('Completada','Completed'):t('Pendiente','Pending'))+'</p>'+lines(o).map(([a,b])=>'<p style="margin:0 0 10px;white-space:pre-wrap"><b>'+esc(a)+':</b> '+esc(b)+'</p>').join('');
  const actions=[];
- if(!isMaster()){
+ if(!isManager()){
   actions.push(button(t('Crear reporte con esta orden','Start report from this order'),()=>toReport(o,rec)));
   if(done)actions.push(button(t('Volver a pendientes','Move back to pending'),()=>{mark(rec,false);show({name:'list'})},true));
  }else{
@@ -163,11 +166,11 @@ function renderDetail(){
 
 function renderList(){
  const done=!!view.done;
- panel.innerHTML='<h2>'+(done?t('Órdenes completadas','Completed orders'):t('Órdenes pendientes','Pending orders'))+'</h2><p class="muted">'+esc(me.name)+(isMaster()?' · '+t('Maestro','Master'):'')+(offline?' · '+t('Sin conexión: se muestra lo último recibido','Offline: showing last received'):'')+'</p>';
+ panel.innerHTML='<h2>'+(done?t('Órdenes completadas','Completed orders'):t('Órdenes pendientes','Pending orders'))+'</h2><p class="muted">'+esc(me.name)+(isManager()?' · '+roleName(me.role):'')+(offline?' · '+t('Sin conexión: se muestra lo último recibido','Offline: showing last received'):'')+'</p>';
  const count=orders.filter(isDone).length,top=[];
  if(done)top.push(button(t('Ver pendientes','Show pending'),()=>show({name:'list'}),true));
  else{
-  if(isMaster())top.push(button(t('＋ Elaborar orden','＋ Create order'),()=>show({name:'edit',row:{data:{date:today(),author:me.name}}})),button(t('Usuarios','Users'),()=>show({name:'users'}),true));
+  if(isManager())top.push(button(t('＋ Elaborar orden','＋ Create order'),()=>show({name:'edit',row:{data:{date:today(),author:me.name}}})),button(t('Usuarios','Users'),()=>show({name:'users'}),true));
   if(count)top.push(button(t('Completadas','Completed')+' ('+count+')',()=>show({name:'list',done:true}),true));
  }
  top.push(button(t('Actualizar','Refresh'),async()=>{await refresh();render()},true),button(t('Cerrar sesión','Sign out'),async()=>{
@@ -176,7 +179,7 @@ function renderList(){
  },true));
  bar(...top);
  let list=orders.filter(o=>isDone(o)===done);
- if(isMaster()){
+ if(isManager()){
   const workers=users.filter(u=>u.role==='worker');
   if(filter!=='all'&&!workers.some(u=>u.id===filter))filter='all';
   const label=document.createElement('label');label.className='field';label.style.marginTop='14px';label.textContent=t('Trabajador asignado','Assigned worker');
@@ -186,15 +189,15 @@ function renderList(){
   if(filter!=='all')list=list.filter(o=>o.assigned_to===filter);
  }
  if(!list.length)panel.insertAdjacentHTML('beforeend','<p class="muted">'+(done?t('No hay órdenes completadas.','There are no completed orders.'):t('No hay órdenes pendientes.','There are no pending orders.'))+'</p>');
- list.forEach(rec=>row(rec.data.orchard,(rec.data.date||'')+(isMaster()?' · '+nameOf(rec.assigned_to):''),button(t('Abrir','Open'),()=>{if(!isMaster())markSeen(rec);show({name:'detail',row:rec})})));
+ list.forEach(rec=>row(rec.data.orchard,(rec.data.date||'')+(isManager()?' · '+nameOf(rec.assigned_to):''),button(t('Abrir','Open'),()=>{if(!isManager())markSeen(rec);show({name:'detail',row:rec})})));
 }
 
 function render(){
  navLabel();
  if(!ready){panel.innerHTML='<h2>'+t('Órdenes','Orders')+'</h2><p>'+t('Falta conectar la base de datos.','The database is not connected yet.')+'</p>';return}
  if(!me){renderAccess();return}
- if(view.name==='users'&&isMaster())renderUsers();
- else if(view.name==='edit'&&isMaster())renderEdit();
+ if(view.name==='users'&&isManager())renderUsers();
+ else if(view.name==='edit'&&isManager())renderEdit();
  else if(view.name==='detail')renderDetail();
  else{view={name:'list',done:view.done};renderList()}
 }
