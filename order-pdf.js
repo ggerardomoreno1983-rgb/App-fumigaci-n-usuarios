@@ -49,11 +49,11 @@ window.shareOrderPdf=async function(order){
  // Los campos que llena el fumigador (totales, clima, temperatura) quedan en blanco.
  const r={...order};(order.products||[]).forEach((x,n)=>{r['p'+(n+1)]=x.name;r['mix'+(n+1)]=x.mix;r['qty'+(n+1)]=x.qty});
  const d=build(r),o=order;
- const plain=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9_-]/gi,'_').slice(0,30);
- const name=t('Orden','Order')+'-'+(o.date||today())+'-'+plain(o.orchard)+'.pdf';
+ const clean=v=>String(v||'').replace(/[\\/:*?"<>|#%]+/g,' ').replace(/\s+/g,' ').trim().replace(/^\.+/,'').slice(0,60);
+ const name=([o.date,o.operator,String(o.orchard||'').replace(/(^|\s)huerta(?=\s|$)/gi,' ')].map(clean).filter(Boolean).join(' - ')||t('Orden','Order'))+'.pdf';
  const file=new File([d.output('blob')],name,{type:'application/pdf'});
  if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});return}catch(e){if(e.name==='AbortError')return}}
  const url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
- alert(t('Se descargó ','Downloaded ')+name+'.');
+ uiAlert(t('Se descargó ','Downloaded ')+name+'.');
 };
 })();

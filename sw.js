@@ -1,5 +1,5 @@
-const PREFIX='vu-',CACHE=PREFIX+'v1';
-const FILES=["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png", "./verge-logo.png", "./supabase.js", "./config.js", "./cloud.js", "./order-pdf.js", "./pdf.js", "./i18n.js", "./install.js", "./lock.js", "./preview.js", "./pdf.min.js", "./pdf.worker.min.js", "./jspdf.min.js", "./suggest.js"];
+const PREFIX='vu-',CACHE=PREFIX+'v9';
+const FILES=["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png", "./verge-logo.png", "./supabase.js", "./config.js", "./cloud.js", "./dialog.js", "./history.js", "./order-pdf.js", "./pdf.js", "./i18n.js", "./install.js", "./lock.js", "./preview.js", "./pdf.min.js", "./pdf.worker.min.js", "./jspdf.min.js", "./suggest.js"];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES.map(u=>new Request(u,{cache:'reload'})))).then(()=>self.skipWaiting())));
 // Solo borra las copias viejas de esta app, no las de la otra.
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith(PREFIX)&&x!==CACHE).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
