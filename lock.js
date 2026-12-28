@@ -52,5 +52,5 @@ paint();
 let dateChosen=false;$('date').addEventListener('change',()=>dateChosen=true);$('appform').addEventListener('reset',()=>dateChosen=false);
 // Si la app quedó abierta desde otro día, un reporte nuevo toma la fecha de hoy.
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!state&&!currentId&&!dateChosen)$('date').value=today()});
-const ver=document.createElement('p');ver.className='muted no-print';ver.id='appVersion';ver.style.textAlign='right';ver.textContent=t('Versión','Version')+' 16';wrap('applyLanguage',f=>()=>{f();ver.textContent=t('Versión','Version')+' 16'});$('appform').appendChild(ver);
+const ver=document.createElement('p');ver.className='muted no-print';ver.id='appVersion';ver.style.textAlign='right';ver.textContent=t('Versión','Version')+' 18';wrap('applyLanguage',f=>()=>{f();ver.textContent=t('Versión','Version')+' 18'});$('appform').appendChild(ver);
 })();

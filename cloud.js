@@ -19,9 +19,11 @@ document.querySelector('main').insertBefore(panel,$('paper'));
 const navBtn=document.createElement('button');navBtn.id='ordersBtn';navBtn.type='button';navBtn.onclick=()=>{show({name:'list'});refresh()};
 document.querySelector('nav').insertBefore(navBtn,$('langToggle'));
 
-const isMaster=()=>me&&me.role==='master';
+// Maestro y usuarios de órdenes tienen los mismos permisos.
+const isManager=()=>me&&(me.role==='master'||me.role==='orders');
+const roleName=r=>r==='master'?t('Maestro','Master'):r==='orders'?t('Usuario de órdenes','Order user'):t('Fumigador','Applicator');
 const nameOf=id=>(users.find(u=>u.id===id)||(me&&me.id===id?me:{})).name||'';
-const full=rec=>({...rec.data,operator:nameOf(rec.assigned_to),variety:rec.data.variety||[],products:rec.data.products||[]});
+const full=rec=>({...rec.data,operator:nameOf(rec.assigned_to)||rec.worker_name||'',variety:rec.data.variety||[],products:rec.data.products||[]});
 const queue=()=>read('vuDoneQueue',[]);
 // Lo marcado sin conexión se muestra ya como hecho.
 const isDone=rec=>{const q=queue().find(x=>x.id===rec.id&&x.seen===rec.updated_at);return q?q.done:!!rec.completed_at};
@@ -51,10 +53,19 @@ async function ask(body){
  throw new Error(code||r.error.message);
 }
 const problem=e=>{const m=String(e?.message||e);
- return /already|registered|exists/i.test(m)?t('Ese correo ya está dado de alta.','That email is already registered.')
+ return /different|same_password/i.test(m)?t('La contraseña nueva debe ser distinta de la actual.','The new password must be different from the current one.')
+ :/already|registered|exists/i.test(m)?t('Ese usuario ya está dado de alta.','That user is already registered.')
  :/password/i.test(m)?t('La contraseña no se aceptó. Usa 8 caracteres o más.','The password was not accepted. Use 8 or more characters.')
- :/email/i.test(m)?t('El correo no es válido.','The email is not valid.')
+ :/username|email/i.test(m)?USER_HELP()
  :t('No se pudo completar. Revisa tu conexión.','Could not complete. Check your connection.')};
+
+const DOMAIN='@usuarios.invalid';
+const slug=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/[\s.]+/g,'.').replace(/^\.|\.$/g,'');
+// Las cuentas anteriores entran con su correo.
+const toEmail=v=>v.includes('@')?v.trim().toLowerCase():slug(v)+DOMAIN;
+const userOf=u=>u.email.replace(DOMAIN,'');
+const validUser=v=>/^[a-z0-9._-]{3,30}$/.test(slug(v));
+const USER_HELP=()=>t('El nombre de usuario debe tener de 3 a 30 letras o números.','The username must have 3 to 30 letters or numbers.');
 
 let running=null;
 function refresh(){return running||(running=load().finally(()=>running=null))}
@@ -78,13 +89,14 @@ async function load(){
 }
 function navLabel(){
  const seen=read('vuSeen',[]);
- const n=me&&!isMaster()?orders.filter(o=>!isDone(o)&&!seen.includes(o.id+'|'+o.updated_at)).length:0;
+ const n=me&&!isManager()?orders.filter(o=>!isDone(o)&&!seen.includes(o.id+'|'+o.updated_at)).length:0;
  navBtn.textContent=t('Órdenes','Orders')+(n?' ('+n+')':'');
 }
 const markSeen=rec=>{const s=read('vuSeen',[]),k=rec.id+'|'+rec.updated_at;if(!s.includes(k))write('vuSeen',[...s,k].slice(-500))};
 function show(v){view=v;$('formPanel').classList.add('hidden');$('savedPanel').classList.add('hidden');panel.classList.remove('hidden');render();window.scrollTo(0,0)}
 function button(label,fn,secondary){const b=document.createElement('button');b.type='button';b.textContent=label;if(secondary)b.className='secondary';b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){alert(problem(e))}b.disabled=false};return b}
 function bar(...buttons){const d=document.createElement('div');d.className='actions';d.append(...buttons);panel.appendChild(d)}
+function danger(label,fn){const b=button(label,fn);b.style.cssText='background:#c62828;color:#fff';return b}
 const back=()=>button(t('Volver a órdenes','Back to orders'),()=>show({name:'list'}),true);
 function row(title,sub,...buttons){const d=document.createElement('div');d.className='report';d.innerHTML='<div><strong>'+esc(title)+'</strong><small>'+esc(sub)+'</small></div>';const a=document.createElement('div');a.className='report-actions';a.append(...buttons);d.appendChild(a);panel.appendChild(d)}
 const field=(id,label,type)=>'<label class="field">'+label+'<input id="'+id+'" type="'+(type||'text')+'" autocapitalize="'+(type?'off':'words')+'" autocomplete="off"></label>';
@@ -101,34 +113,53 @@ function lines(o){
 
 function renderAccess(){
  if(first){
-  panel.innerHTML='<h2>'+t('Crear usuario maestro','Create the master user')+'</h2><p class="muted">'+t('Es la primera vez. Quien se registre aquí elaborará las órdenes y dará de alta a los demás.','First time setup. Whoever registers here will create orders and add the other users.')+'</p><div class="grid">'+field('new-name',t('Nombre','Name'))+field('new-email',t('Correo','Email'),'email')+field('new-pass',t('Contraseña (mínimo 8)','Password (min. 8)'),'password')+'</div>';
+  panel.innerHTML='<h2>'+t('Crear usuario maestro','Create the master user')+'</h2><p class="muted">'+t('Es la primera vez. Quien se registre aquí elaborará las órdenes y dará de alta a los demás.','First time setup. Whoever registers here will create orders and add the other users.')+'</p><div class="grid">'+field('new-user',t('Nombre de usuario','Username'),'text')+field('new-pass',t('Contraseña (mínimo 8)','Password (min. 8)'),'password')+'</div>';
   bar(button(t('Crear usuario maestro','Create the master user'),async()=>{
-   const name=val('new-name'),email=val('new-email'),password=$('new-pass').value;
-   if(!name||!email||password.length<8){alert(t('Completa nombre, correo y una contraseña de 8 caracteres o más.','Enter name, email and a password of 8+ characters.'));return}
-   await ask({action:'first',name,email,password});first=false;
-   check(await db.auth.signInWithPassword({email,password}));document.activeElement.blur();await refresh();show({name:'list'});
+   const username=val('new-user'),password=$('new-pass').value;
+   if(!validUser(username)){alert(USER_HELP());return}
+   if(password.length<8){alert(t('Escribe una contraseña de 8 caracteres o más.','Enter a password of 8+ characters.'));return}
+   await ask({action:'first',username,password});first=false;
+   check(await db.auth.signInWithPassword({email:toEmail(username),password}));document.activeElement.blur();await refresh();show({name:'list'});
   }));
   return;
  }
- panel.innerHTML='<h2>'+t('Iniciar sesión','Sign in')+'</h2><p class="muted">'+t('Entra para recibir tus órdenes. Los reportes se pueden hacer sin iniciar sesión.','Sign in to receive your orders. Reports can be made without signing in.')+'</p><div class="grid">'+field('login-email',t('Correo','Email'),'email')+field('login-pass',t('Contraseña','Password'),'password')+'</div>';
+ panel.innerHTML='<h2>'+t('Iniciar sesión','Sign in')+'</h2><p class="muted">'+t('Entra para recibir tus órdenes. Los reportes se pueden hacer sin iniciar sesión.','Sign in to receive your orders. Reports can be made without signing in.')+'</p><div class="grid">'+field('login-user',t('Usuario','User'),'text')+field('login-pass',t('Contraseña','Password'),'password')+'</div>';
  bar(button(t('Entrar','Log in'),async()=>{
-  const r=await db.auth.signInWithPassword({email:val('login-email'),password:$('login-pass').value});
-  if(r.error){alert(t('Correo o contraseña incorrectos, o no hay conexión.','Wrong email or password, or no connection.'));return}
+  const r=await db.auth.signInWithPassword({email:toEmail(val('login-user')),password:$('login-pass').value});
+  if(r.error){alert(t('Usuario o contraseña incorrectos, o no hay conexión.','Wrong username or password, or no connection.'));return}
   document.activeElement.blur();await refresh();show({name:'list'});
  }));
 }
 
 function renderUsers(){
- panel.innerHTML='<h2>'+t('Usuarios','Users')+'</h2><div class="grid">'+field('new-name',t('Nombre','Name'))+field('new-email',t('Correo','Email'),'email')+field('new-pass',t('Contraseña (mínimo 8)','Password (min. 8)'),'text')+'</div>';
+ panel.innerHTML='<h2>'+t('Usuarios','Users')+'</h2><div class="grid"><label class="field">'+t('Tipo de usuario','User type')+'<select id="new-role"><option value="">'+t('Selecciona…','Select…')+'</option><option value="worker">'+roleName('worker')+'</option><option value="orders">'+roleName('orders')+'</option></select></label>'+field('new-user',t('Nombre de usuario','Username'),'text')+field('new-pass',t('Contraseña (mínimo 8)','Password (min. 8)'),'text')+'</div>';
  bar(button(t('Dar de alta','Add user'),async()=>{
-  const name=val('new-name'),email=val('new-email'),password=$('new-pass').value;
-  if(!name||!email||password.length<8){alert(t('Completa nombre, correo y una contraseña de 8 caracteres o más.','Enter name, email and a password of 8+ characters.'));return}
-  await ask({action:'create',name,email,password});document.activeElement.blur();
-  alert(t('Usuario dado de alta. Entrégale su correo y contraseña.','User added. Give them their email and password.'));await refresh();render();
+  const role=$('new-role').value,username=val('new-user'),password=$('new-pass').value;
+  if(!role){alert(t('Selecciona si es fumigador o usuario de órdenes.','Select applicator or order user.'));return}
+  if(!validUser(username)){alert(USER_HELP());return}
+  if(password.length<8){alert(t('Escribe una contraseña de 8 caracteres o más.','Enter a password of 8+ characters.'));return}
+  await ask({action:'create',role,username,password});document.activeElement.blur();
+  alert(t('Usuario dado de alta. Entrégale su usuario y contraseña.','User added. Give them their username and password.'));await refresh();render();
  }),back());
- users.filter(u=>u.role==='worker').forEach(u=>row(u.name,u.email+(u.active?'':' · '+t('Desactivado','Disabled')),
+ users.filter(u=>u.role!=='master'&&u.id!==me.id).sort((a,b)=>a.role.localeCompare(b.role)||a.name.localeCompare(b.name)).forEach(u=>row(u.name,roleName(u.role)+' · '+userOf(u)+(u.active?'':' · '+t('Desactivado','Disabled')),
   button(t('Contraseña','Password'),async()=>{const password=prompt(t('Nueva contraseña (mínimo 8) para ','New password (min. 8) for ')+u.name);if(password===null)return;await ask({action:'password',id:u.id,password});alert(t('Contraseña cambiada.','Password changed.'))}),
-  button(u.active?t('Desactivar','Disable'):t('Activar','Enable'),async()=>{check(await db.from('profiles').update({active:!u.active}).eq('id',u.id));await refresh();render()})));
+  button(u.active?t('Desactivar','Disable'):t('Activar','Enable'),async()=>{check(await db.from('profiles').update({active:!u.active}).eq('id',u.id));await refresh();render()}),
+  danger(t('Eliminar','Remove'),async()=>{
+   if(!confirm(t('¿Eliminar al usuario ','Remove the user ')+u.name+'?'))return;
+   if(!confirm(t('Confirma otra vez: esto no se puede deshacer. Sus órdenes se conservan. ¿Eliminar definitivamente a ','Confirm again: this cannot be undone. Their orders are kept. Permanently remove ')+u.name+'?'))return;
+   await ask({action:'delete',id:u.id});users=users.filter(x=>x.id!==u.id);cache();await refresh();render();
+  })));
+}
+
+function renderPassword(){
+ panel.innerHTML='<h2>'+t('Cambiar contraseña','Change password')+'</h2><p class="muted">'+esc(me.name)+'</p><div class="grid">'+field('pw-old',t('Contraseña actual','Current password'),'password')+field('pw-new',t('Contraseña nueva (mínimo 8)','New password (min. 8)'),'password')+field('pw-again',t('Repite la contraseña nueva','Repeat the new password'),'password')+'</div>';
+ bar(button(t('Guardar contraseña','Save password'),async()=>{
+  const old=$('pw-old').value,password=$('pw-new').value;
+  if(password.length<8){alert(t('Escribe una contraseña de 8 caracteres o más.','Enter a password of 8+ characters.'));return}
+  if(password!==$('pw-again').value){alert(t('Las contraseñas nuevas no coinciden.','The new passwords do not match.'));return}
+  if((await db.auth.signInWithPassword({email:me.email,password:old})).error){alert(t('La contraseña actual no es correcta, o no hay conexión.','The current password is wrong, or there is no connection.'));return}
+  check(await db.auth.updateUser({password}));document.activeElement.blur();alert(t('Contraseña cambiada.','Password changed.'));show({name:'list'});
+ }),back());
 }
 
 function renderEdit(){
@@ -148,7 +179,7 @@ function renderDetail(){
  const rec=view.row,o=full(rec),done=isDone(rec);
  panel.innerHTML='<h2>'+t('Orden de fumigación','Spray order')+'</h2><p class="muted">'+(done?t('Completada','Completed'):t('Pendiente','Pending'))+'</p>'+lines(o).map(([a,b])=>'<p style="margin:0 0 10px;white-space:pre-wrap"><b>'+esc(a)+':</b> '+esc(b)+'</p>').join('');
  const actions=[];
- if(!isMaster()){
+ if(!isManager()){
   actions.push(button(t('Crear reporte con esta orden','Start report from this order'),()=>toReport(o,rec)));
   if(done)actions.push(button(t('Volver a pendientes','Move back to pending'),()=>{mark(rec,false);show({name:'list'})},true));
  }else{
@@ -163,11 +194,11 @@ function renderDetail(){
 
 function renderList(){
  const done=!!view.done;
- panel.innerHTML='<h2>'+(done?t('Órdenes completadas','Completed orders'):t('Órdenes pendientes','Pending orders'))+'</h2><p class="muted">'+esc(me.name)+(isMaster()?' · '+t('Maestro','Master'):'')+(offline?' · '+t('Sin conexión: se muestra lo último recibido','Offline: showing last received'):'')+'</p>';
+ panel.innerHTML='<h2>'+(done?t('Órdenes completadas','Completed orders'):t('Órdenes pendientes','Pending orders'))+'</h2><p class="muted">'+esc(me.name)+(isManager()?' · '+roleName(me.role):'')+(offline?' · '+t('Sin conexión: se muestra lo último recibido','Offline: showing last received'):'')+'</p>';
  const count=orders.filter(isDone).length,top=[];
  if(done)top.push(button(t('Ver pendientes','Show pending'),()=>show({name:'list'}),true));
  else{
-  if(isMaster())top.push(button(t('＋ Elaborar orden','＋ Create order'),()=>show({name:'edit',row:{data:{date:today(),author:me.name}}})),button(t('Usuarios','Users'),()=>show({name:'users'}),true));
+  if(isManager())top.push(button(t('＋ Elaborar orden','＋ Create order'),()=>show({name:'edit',row:{data:{date:today(),author:me.name}}})),button(t('Usuarios','Users'),()=>show({name:'users'}),true));
   if(count)top.push(button(t('Completadas','Completed')+' ('+count+')',()=>show({name:'list',done:true}),true));
  }
  top.push(button(t('Actualizar','Refresh'),async()=>{await refresh();render()},true),button(t('Cerrar sesión','Sign out'),async()=>{
@@ -176,7 +207,7 @@ function renderList(){
  },true));
  bar(...top);
  let list=orders.filter(o=>isDone(o)===done);
- if(isMaster()){
+ if(isManager()){
   const workers=users.filter(u=>u.role==='worker');
   if(filter!=='all'&&!workers.some(u=>u.id===filter))filter='all';
   const label=document.createElement('label');label.className='field';label.style.marginTop='14px';label.textContent=t('Trabajador asignado','Assigned worker');
@@ -186,16 +217,17 @@ function renderList(){
   if(filter!=='all')list=list.filter(o=>o.assigned_to===filter);
  }
  if(!list.length)panel.insertAdjacentHTML('beforeend','<p class="muted">'+(done?t('No hay órdenes completadas.','There are no completed orders.'):t('No hay órdenes pendientes.','There are no pending orders.'))+'</p>');
- list.forEach(rec=>row(rec.data.orchard,(rec.data.date||'')+(isMaster()?' · '+nameOf(rec.assigned_to):''),button(t('Abrir','Open'),()=>{if(!isMaster())markSeen(rec);show({name:'detail',row:rec})})));
+ list.forEach(rec=>row(rec.data.orchard,(rec.data.date||'')+(isManager()?' · '+(nameOf(rec.assigned_to)||(rec.worker_name||'')+' ('+t('eliminado','removed')+')'):''),button(t('Abrir','Open'),()=>{if(!isManager())markSeen(rec);show({name:'detail',row:rec})})));
 }
 
 function render(){
  navLabel();
  if(!ready){panel.innerHTML='<h2>'+t('Órdenes','Orders')+'</h2><p>'+t('Falta conectar la base de datos.','The database is not connected yet.')+'</p>';return}
  if(!me){renderAccess();return}
- if(view.name==='users'&&isMaster())renderUsers();
- else if(view.name==='edit'&&isMaster())renderEdit();
+ if(view.name==='users'&&isManager())renderUsers();
+ else if(view.name==='edit'&&isManager())renderEdit();
  else if(view.name==='detail')renderDetail();
+ else if(view.name==='password')renderPassword();
  else{view={name:'list',done:view.done};renderList()}
 }
 function toReport(o,rec){
@@ -206,9 +238,13 @@ function toReport(o,rec){
  document.querySelectorAll('input[name="variety"]').forEach(x=>x.checked=(o.variety||[]).includes(x.value));
  window.startOrderReport?.({...o,id:rec.id+'|'+rec.updated_at});
 }
+const pwItem=document.createElement('button');pwItem.type='button';pwItem.id='passwordItem';$('menuPop').appendChild(pwItem);
+const pwLabel=()=>pwItem.textContent=t('Cambiar contraseña','Change password');
+pwItem.onclick=()=>{$('menuPop').classList.remove('open');$('menuToggle').setAttribute('aria-expanded','false');if(!me)alert(t('Primero inicia sesión.','Sign in first.'));show({name:me?'password':'list'})};
+pwLabel();
 const wrap=(name,after)=>{const f=window[name];window[name]=function(...a){const r=f.apply(this,a);after();return r}};
 ['newReport','showForm','showSaved'].forEach(n=>wrap(n,()=>panel.classList.add('hidden')));
-wrap('applyLanguage',()=>{if(panel.classList.contains('hidden')||view.name==='edit'||view.name==='users')navLabel();else render()});
+wrap('applyLanguage',()=>{pwLabel();if(panel.classList.contains('hidden')||['edit','users','password'].includes(view.name))navLabel();else render()});
 // Sin sesión se muestra primero el acceso.
 addEventListener('load',()=>{if(ready&&!me)show({name:'list'});refresh()});
 render();
