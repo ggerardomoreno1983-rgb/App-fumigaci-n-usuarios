@@ -8,9 +8,10 @@ document.body.appendChild(dlg);
 dlg.querySelectorAll('button').forEach(b=>b.style.cssText='border:0;border-radius:8px;padding:12px 16px;font-weight:bold;background:#e5ece7;color:#183b2b');
 $('pvClose').onclick=()=>dlg.close();
 let turn=0;
-window.previewPDF=async function(){
-  const o=values(),mine=++turn,pages=$('pvPages');
-  $('pvClose').textContent=t('Cerrar','Close');$('pvShare').textContent=t('Compartir','Share');$('pvShare').onclick=()=>{if($('operator').value.trim())shareReport();else{dlg.close();shareReport()}};
+// Sin datos muestra el formulario; con datos, un reporte recibido.
+window.previewPDF=async function(report){
+  const o=report||values(),mine=++turn,pages=$('pvPages');
+  $('pvClose').textContent=t('Cerrar','Close');$('pvShare').textContent=t('Compartir','Share');$('pvShare').onclick=()=>{if(report)sendReport(report);else if($('operator').value.trim())shareReport();else{dlg.close();shareReport()}};
   pages.innerHTML='';if(!dlg.open)dlg.showModal();
   try{
     pdfjsLib.GlobalWorkerOptions.workerSrc='pdf.worker.min.js';

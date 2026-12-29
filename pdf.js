@@ -50,16 +50,28 @@ function build(o){
 }
 window.buildReport=build;
 window.shareReport=async function(){
- if(!$('operator').value.trim()){$('operator').focus();alert(t('Escribe el nombre del operador.','Enter the operator name.'));return}
+ if(!$('operator').value.trim()){$('operator').focus();uiAlert(t('Escribe el nombre del operador.','Enter the operator name.'));return}
  const o=values();currentId=o.id;
  // Guarda antes de abrir el menú de compartir, aunque luego se cancele.
  if(!o.date)o.date=$('date').value=today();
  const list=allReports(),i=list.findIndex(x=>x.id===o.id);if(i>=0)list[i]=o;else list.unshift(o);
  storeReports(list);window.rememberValues?.(o);renderSaved();$('status').textContent=t('Reporte guardado','Report saved');
- const name=safeFilename({...o,operator:(o.operator||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')})+'.pdf';
+ const fromForm=!$('formPanel').classList.contains('hidden');
+ if(!await window.sendReport(o))return;
+ window.orderDone?.(o.order&&o.order.id,o);
+ // Terminado el reporte de una orden, se regresa a Órdenes.
+ if(fromForm&&o.order&&o.order.id)window.backToOrders?.();
+};
+// Comparte (o descarga) el PDF. Devuelve false si se canceló.
+window.sendReport=async function(o){
+ // Nombre del archivo: fecha, fumigador y huerta.
+ const clean=v=>String(v||'').replace(/[\\/:*?"<>|#%]+/g,' ').replace(/\s+/g,' ').trim().replace(/^\.+/,'').slice(0,60);
+ const name=([o.date,o.operator,String(o.orchard||'').replace(/(^|\s)huerta(?=\s|$)/gi,' ')].map(clean).filter(Boolean).join(' - ')||t('Reporte','Report'))+'.pdf';
  const file=new File([build(o).output('blob')],name,{type:'application/pdf'});
- if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});window.orderDone?.(o.order&&o.order.id);return}catch(e){if(e.name==='AbortError')return}}
- const url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);window.orderDone?.(o.order&&o.order.id);
- alert(t('Se descargó ','Downloaded ')+name+t('. Adjúntalo en WhatsApp o en tu correo.','. Attach it in WhatsApp or email.'));
+ if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});return true}catch(e){if(e.name==='AbortError')return false}}
+ const url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+ uiAlert(t('Se descargó ','Downloaded ')+name+t('. Adjúntalo en WhatsApp o en tu correo.','. Attach it in WhatsApp or email.'));
+ return true;
 };
 })();
+
