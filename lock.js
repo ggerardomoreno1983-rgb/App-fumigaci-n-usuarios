@@ -2,7 +2,7 @@
 // Al tocarlo, el PDF indica que el reporte fue modificado por el fumigador.
 (function(){
 const t=tr;
-const TEXT=['orchard','operator','tractor','sprinkler','calibration','water'];
+const TEXT=['orchard','operator','tractor','sprinkler','hatank','calibration','water'];
 const PRODUCTS=[1,2,3,4,5].flatMap(i=>['p'+i,'mix'+i,'qty'+i]);
 let state=null; // {base:{...}, unlocked:false}
 const varieties=()=>[...document.querySelectorAll('input[name="variety"]')];
@@ -37,7 +37,7 @@ window.startOrderReport=function(order){
   const v=varieties().filter(x=>x.checked).map(x=>x.value);if(v.length)base.variety=v;
   state={base,unlocked:false,date:order.date||'',id:order.id};paint();
 };
-btn.onclick=()=>{if(confirm(t('¿Modificar la orden? El reporte PDF dirá que fue modificado por el fumigador.','Modify the order? The PDF report will say it was modified by the applicator.'))){state.unlocked=true;paint()}};
+btn.onclick=async()=>{if(await uiConfirm(t('¿Modificar la orden? El reporte PDF dirá que fue modificado por el fumigador.','Modify the order? The PDF report will say it was modified by the applicator.'))){state.unlocked=true;paint()}};
 
 const wrap=(name,fn)=>{const f=window[name];window[name]=fn(f)};
 wrap('values',f=>()=>{const o=f();if(state)o.order={base:state.base,unlocked:state.unlocked,date:state.date,id:state.id};return o});
@@ -52,5 +52,5 @@ paint();
 let dateChosen=false;$('date').addEventListener('change',()=>dateChosen=true);$('appform').addEventListener('reset',()=>dateChosen=false);
 // Si la app quedó abierta desde otro día, un reporte nuevo toma la fecha de hoy.
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!state&&!currentId&&!dateChosen)$('date').value=today()});
-const ver=document.createElement('p');ver.className='muted no-print';ver.id='appVersion';ver.style.textAlign='right';ver.textContent=t('Versión','Version')+' 16';wrap('applyLanguage',f=>()=>{f();ver.textContent=t('Versión','Version')+' 16'});$('appform').appendChild(ver);
+const ver=document.createElement('p');ver.className='muted no-print';ver.id='appVersion';ver.style.textAlign='right';ver.textContent=t('Versión','Version')+' 30';wrap('applyLanguage',f=>()=>{f();ver.textContent=t('Versión','Version')+' 30'});$('appform').appendChild(ver);
 })();

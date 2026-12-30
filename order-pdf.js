@@ -21,7 +21,8 @@ function build(o){
  pair([B('Sprinkler model','Aspersor','Pulvérisateur')+':',o.sprinkler],[fr?'HA / RÉSERVOIR:':'HA / TANK:',o.hatank]);
  pair([B('Hectares treated','Hectáreas tratadas','Hectares traités')+':',o.hectares],[B('Prepared by','Elaboró','Préparé par')+':',o.author]);
  block(B('Calibration and jets','Calibración y chorros','Calibration et buses')+' (Km/h, RPM, Bars):',o.calibration,2);
- block(B('Equipment cleaned and inspected','Equipo limpiado e inspeccionado','Équipement nettoyé et inspecté')+':',o.equipment,1);
+ room(9);font(true,9.5);{const label=B('Equipment cleaned and inspected','Equipo limpiado e inspeccionado','Équipement nettoyé et inspecté')+':',x=L+d.getTextWidth(label)+3;d.text(label,L,y);d.rect(x,y-3.2,3.6,3.6);
+ if(o.equipment){d.line(x,y-3.2,x+3.6,y+.4);d.line(x,y+.4,x+3.6,y-3.2);if(o.equipment!=='✓'){font(false,9);d.text(split(o.equipment,L+W-x-7)[0],x+6,y)}}y+=8}
 
  const widths=[50,28,28,28,28,28];
  function cells(texts,bold,min){font(bold,8.5);const rows=texts.map((v,i)=>split(v,widths[i]-3)),h=Math.max(min,...rows.map(r=>r.length*3.7+3));room(h);let x=L;rows.forEach((r,i)=>{font(bold||i===0,8.5);d.rect(x,y,widths[i],h);d.text(r,x+1.5,y+4);x+=widths[i]});y+=h}
@@ -49,11 +50,12 @@ window.shareOrderPdf=async function(order){
  // Los campos que llena el fumigador (totales, clima, temperatura) quedan en blanco.
  const r={...order};(order.products||[]).forEach((x,n)=>{r['p'+(n+1)]=x.name;r['mix'+(n+1)]=x.mix;r['qty'+(n+1)]=x.qty});
  const d=build(r),o=order;
- const plain=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9_-]/gi,'_').slice(0,30);
- const name=t('Orden','Order')+'-'+(o.date||today())+'-'+plain(o.orchard)+'.pdf';
+ const clean=v=>String(v||'').replace(/[\\/:*?"<>|#%]+/g,' ').replace(/\s+/g,' ').trim().replace(/^\.+/,'').slice(0,60);
+ const name=([o.date,o.operator,String(o.orchard||'').replace(/(^|\s)huerta(?=\s|$)/gi,' ')].map(clean).filter(Boolean).join(' - ')||t('Orden','Order'))+'.pdf';
  const file=new File([d.output('blob')],name,{type:'application/pdf'});
- if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});return}catch(e){if(e.name==='AbortError')return}}
+ if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});return true}catch(e){if(e.name==='AbortError')return false}}
  const url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
- alert(t('Se descargó ','Downloaded ')+name+'.');
+ uiAlert(t('Se descargó ','Downloaded ')+name+'.');
+ return true;
 };
 })();
