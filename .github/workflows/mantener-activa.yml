@@ -1,0 +1,17 @@
+name: Mantener activa la base de datos
+on:
+  schedule:
+    - cron: "17 6,18 * * *"
+  workflow_dispatch:
+permissions: {}
+jobs:
+  consulta:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Consultar la base de datos
+        run: |
+          curl -fsS --retry 3 --retry-all-errors --max-time 60 \
+            -X POST "https://zvvqsoaxblsblntbuozc.supabase.co/functions/v1/usuarios" \
+            -H "apikey: sb_publishable_IjemmYJKdDw9RGVsiD9HHA_1mzZWvA7" \
+            -H "Content-Type: application/json" \
+            -d '{"action":"status"}'
