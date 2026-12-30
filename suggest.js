@@ -1,7 +1,7 @@
 // Recuerda lo escrito en reportes y órdenes guardados, y lo sugiere al tocar la casilla.
 (function(){
 const KEY='vergerMemory';
-const GROUPS={orchard:['orchard'],operator:['operator'],author:['author'],tractor:['tractor'],sprinkler:['sprinkler'],product:['p1','p2','p3','p4','p5','name0','name1','name2','name3','name4'],block:['block'],water:['water'],calibration:['calibration'],equipment:['equipment']};
+const GROUPS={orchard:['orchard'],operator:['operator'],author:['author'],tractor:['tractor'],sprinkler:['sprinkler'],product:['p1','p2','p3','p4','p5','name0','name1','name2','name3','name4'],block:['block'],water:['water'],calibration:['calibration']};
 const groupOf=id=>{const k=id.replace(/^or-/,'');return Object.keys(GROUPS).find(g=>GROUPS[g].includes(k))};
 let memory=null;
 try{memory=JSON.parse(localStorage.getItem(KEY))}catch(e){}
@@ -24,7 +24,7 @@ function show(input){
     const chip=document.createElement('span');chip.style.cssText='display:inline-flex;max-width:100%;background:#e5ece7;border-radius:18px;overflow:hidden';
     const make=(text,fn)=>{const b=document.createElement('button');b.type='button';b.tabIndex=-1;b.textContent=text;b.style.cssText='border:0;background:none;color:#183b2b;padding:9px 12px;min-height:40px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';b.onpointerdown=e=>e.preventDefault();b.onclick=e=>{e.preventDefault();fn()};chip.appendChild(b);return b};
     make(v,()=>{input.value=v;box.remove()});
-    const x=make('×',()=>{if(confirm((tr('¿Olvidar “','Forget “'))+v+(tr('”?','”?')))){memory[group]=memory[group].filter(y=>y!==v);persist();show(input)}});
+    const x=make('×',async()=>{if(await uiConfirm((tr('¿Olvidar “','Forget “'))+v+(tr('”?','”?')))){memory[group]=memory[group].filter(y=>y!==v);persist();show(input)}});
     x.style.flex='none';x.setAttribute('aria-label',(tr('Olvidar ','Forget '))+v);
     box.appendChild(chip);
   });

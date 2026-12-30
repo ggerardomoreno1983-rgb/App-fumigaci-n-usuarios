@@ -22,7 +22,8 @@ function build(o){
  pair([B('Sprinkler model','Aspersor','Pulvérisateur')+':',o.sprinkler],[fr?'HA / RÉSERVOIR:':'HA / TANK:',o.hatank]);
  pair([B('Hectares treated','Hectáreas tratadas','Hectares traités')+':',o.hectares]);
  block(B('Calibration and jets','Calibración y chorros','Calibration et buses')+' (Km/h, RPM, Bars):',o.calibration,2);
- block(B('Equipment cleaned and inspected','Equipo limpiado e inspeccionado','Équipement nettoyé et inspecté')+':',o.equipment,1);
+ room(9);font(true,9.5);{const label=B('Equipment cleaned and inspected','Equipo limpiado e inspeccionado','Équipement nettoyé et inspecté')+':',x=L+d.getTextWidth(label)+3;d.text(label,L,y);d.rect(x,y-3.2,3.6,3.6);
+ if(o.equipment){d.line(x,y-3.2,x+3.6,y+.4);d.line(x,y+.4,x+3.6,y-3.2);if(o.equipment!=='✓'){font(false,9);d.text(split(o.equipment,L+W-x-7)[0],x+6,y)}}y+=8}
 
  const widths=[50,28,28,28,28,28];
  function cells(texts,bold,min){font(bold,8.5);const rows=texts.map((v,i)=>split(v,widths[i]-3)),h=Math.max(min,...rows.map(r=>r.length*3.7+3));room(h);let x=L;rows.forEach((r,i)=>{font(bold||i===0,8.5);d.rect(x,y,widths[i],h);d.text(r,x+1.5,y+4);x+=widths[i]});y+=h}
@@ -50,16 +51,28 @@ function build(o){
 }
 window.buildReport=build;
 window.shareReport=async function(){
- if(!$('operator').value.trim()){$('operator').focus();alert(t('Escribe el nombre del operador.','Enter the operator name.'));return}
+ if(!$('operator').value.trim()){$('operator').focus();uiAlert(t('Escribe el nombre del operador.','Enter the operator name.'));return}
  const o=values();currentId=o.id;
  // Guarda antes de abrir el menú de compartir, aunque luego se cancele.
  if(!o.date)o.date=$('date').value=today();
  const list=allReports(),i=list.findIndex(x=>x.id===o.id);if(i>=0)list[i]=o;else list.unshift(o);
  storeReports(list);window.rememberValues?.(o);renderSaved();$('status').textContent=t('Reporte guardado','Report saved');
- const name=safeFilename({...o,operator:(o.operator||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')})+'.pdf';
+ const fromForm=!$('formPanel').classList.contains('hidden');
+ if(!await window.sendReport(o))return;
+ window.orderDone?.(o.order&&o.order.id,o);
+ // Terminado el reporte de una orden, se regresa a Órdenes.
+ if(fromForm&&o.order&&o.order.id)window.backToOrders?.();
+};
+// Comparte (o descarga) el PDF. Devuelve false si se canceló.
+window.sendReport=async function(o){
+ // Nombre del archivo: fecha, fumigador y huerta.
+ const clean=v=>String(v||'').replace(/[\\/:*?"<>|#%]+/g,' ').replace(/\s+/g,' ').trim().replace(/^\.+/,'').slice(0,60);
+ const name=([o.date,o.operator,String(o.orchard||'').replace(/(^|\s)huerta(?=\s|$)/gi,' ')].map(clean).filter(Boolean).join(' - ')||t('Reporte','Report'))+'.pdf';
  const file=new File([build(o).output('blob')],name,{type:'application/pdf'});
- if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});window.orderDone?.(o.order&&o.order.id);return}catch(e){if(e.name==='AbortError')return}}
- const url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);window.orderDone?.(o.order&&o.order.id);
- alert(t('Se descargó ','Downloaded ')+name+t('. Adjúntalo en WhatsApp o en tu correo.','. Attach it in WhatsApp or email.'));
+ if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});return true}catch(e){if(e.name==='AbortError')return false}}
+ const url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+ uiAlert(t('Se descargó ','Downloaded ')+name+t('. Adjúntalo en WhatsApp o en tu correo.','. Attach it in WhatsApp or email.'));
+ return true;
 };
 })();
+

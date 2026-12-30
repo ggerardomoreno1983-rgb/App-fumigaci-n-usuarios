@@ -110,7 +110,7 @@ body.lang-en .appform-heading:after{content:""}
 <label class="field">Tractor<input id="tractor"></label>
 <label class="field">Modelo de aspersor<input id="sprinkler"></label>
 <label class="field full">Calibración y chorros (Km/h, RPM, barras, velocidad)<textarea id="calibration"></textarea></label>
-<label class="field full">Equipo limpiado e inspeccionado<textarea id="equipment"></textarea></label>
+<label class="field full" style="display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;min-height:44px">Equipo limpiado e inspeccionado<input type="checkbox" id="equipment" style="width:26px;height:26px;flex:none;margin:0"></label>
 <label class="field">HA / TANK<input id="hatank"></label>
 <label class="field">Hectáreas tratadas<input id="hectares" type="number" step="any"></label>
 </div>
@@ -185,6 +185,7 @@ body.lang-en .appform-heading:after{content:""}
 </section>
 </main>
 <script src="i18n.js"></script>
+<script src="dialog.js"></script>
 <script>
 const ids=['orchard','operator','date','tractor','sprinkler','calibration','equipment','hatank','hectares','p1','p2','p3','p4','p5','mix1','mix2','mix3','mix4','mix5','qty1','qty2','qty3','qty4','qty5','total1','total2','total3','total4','total5','liters','water','block','temperature'];
 let currentId=null;
@@ -216,11 +217,11 @@ async function hydrateLocalReports(){
   const db=await openLocalDB();if(!db)return;
   return new Promise(resolve=>{const req=db.transaction(DB_STORE,'readonly').objectStore(DB_STORE).getAll();req.onsuccess=()=>{const rows=req.result||[];if(rows.length){reportsCache=rows;try{localStorage.setItem('vergeThompsonReports',JSON.stringify(rows))}catch(e){}renderSaved()}resolve();};req.onerror=()=>resolve();});
 }
-function saveReport(){if(!$('operator').value.trim()){$('operator').focus();alert(tr('Escribe el nombre del operador.','Enter the operator name.'));return}if(!$('date').value)$('date').value=today();const o=values();let list=allReports();const idx=list.findIndex(x=>x.id===o.id);if(idx>=0)list[idx]=o;else list.unshift(o);storeReports(list);currentId=o.id;$('status').textContent=tr('Reporte guardado','Report saved');renderSaved();alert(tr('Reporte guardado en este dispositivo.','Report saved on this device.'))}
+function saveReport(){if(!$('operator').value.trim()){$('operator').focus();uiAlert(tr('Escribe el nombre del operador.','Enter the operator name.'));return}if(!$('date').value)$('date').value=today();const o=values();let list=allReports();const idx=list.findIndex(x=>x.id===o.id);if(idx>=0)list[idx]=o;else list.unshift(o);storeReports(list);currentId=o.id;$('status').textContent=tr('Reporte guardado','Report saved');renderSaved();uiAlert(tr('Reporte guardado en este dispositivo.','Report saved on this device.'))}
 function newReport(){currentId=null;$('appform').reset();$('date').value=today();$('status').textContent=tr('Nuevo reporte','New report');$('formPanel').classList.remove('hidden');$('savedPanel').classList.add('hidden');window.scrollTo({top:0,behavior:'smooth'})}
 function showForm(){$('formPanel').classList.remove('hidden');$('savedPanel').classList.add('hidden')}
 function showSaved(){$('formPanel').classList.add('hidden');$('savedPanel').classList.remove('hidden');renderSaved();window.scrollTo({top:0,behavior:'smooth'})}
-function renderSaved(){const list=allReports();const host=$('savedList');host.innerHTML='';if(!list.length){host.innerHTML='<p class="muted">Todavía no hay reportes guardados.</p>';return}list.forEach(o=>{const div=document.createElement('div');div.className='report';const info=document.createElement('div');const strong=document.createElement('strong');strong.textContent=o.operator||(tr('Sin nombre','No name'));const small=document.createElement('small');small.textContent=(o.date||(tr('Sin fecha','No date')))+' · '+(tr('Bloque: ','Block: '))+(o.block||(tr('No especificado','Not specified')));info.append(strong,small);const acts=document.createElement('div');acts.className='report-actions';[[tr('Abrir','Open'),()=>{applyValues(o);showForm();$('status').textContent=tr('Reporte guardado abierto','Saved report opened');window.scrollTo({top:0,behavior:'smooth'})}],['PDF',()=>{applyValues(o);previewPDF()}],[tr('Compartir','Share'),()=>{applyValues(o);shareReport()}],[tr('Borrar','Delete'),()=>{if(confirm(tr('¿Borrar este reporte guardado?','Delete this saved report?'))){storeReports(allReports().filter(x=>x.id!==o.id));renderSaved()}}]].forEach(([label,fn])=>{const b=document.createElement('button');b.textContent=label;b.onclick=fn;acts.appendChild(b)});div.append(info,acts);host.appendChild(div)})}
+function renderSaved(){const list=allReports();const host=$('savedList');host.innerHTML='';if(!list.length){host.innerHTML='<p class="muted">Todavía no hay reportes guardados.</p>';return}list.forEach(o=>{const div=document.createElement('div');div.className='report';const info=document.createElement('div');const strong=document.createElement('strong');strong.textContent=o.operator||(tr('Sin nombre','No name'));const small=document.createElement('small');small.textContent=(o.date||(tr('Sin fecha','No date')))+' · '+(tr('Bloque: ','Block: '))+(o.block||(tr('No especificado','Not specified')));info.append(strong,small);const acts=document.createElement('div');acts.className='report-actions';[[tr('Abrir','Open'),()=>{applyValues(o);showForm();$('status').textContent=tr('Reporte guardado abierto','Saved report opened');window.scrollTo({top:0,behavior:'smooth'})}],['PDF',()=>{applyValues(o);previewPDF()}],[tr('Compartir','Share'),()=>{applyValues(o);shareReport()}],[tr('Borrar','Delete'),async()=>{if(await uiConfirm(tr('¿Borrar este reporte guardado?','Delete this saved report?'))){storeReports(allReports().filter(x=>x.id!==o.id));renderSaved()}}]].forEach(([label,fn])=>{const b=document.createElement('button');b.textContent=label;b.onclick=fn;acts.appendChild(b)});div.append(info,acts);host.appendChild(div)})}
 function setText(id,v){$(id).textContent=v||''}
 function fillPaper(o=values()){
 setText('pr-orchard',o.orchard);setText('pr-operator',o.operator);setText('pr-date',o.date);setText('pr-tractor',o.tractor);setText('pr-sprinkler',o.sprinkler);setText('pr-calibration',o.calibration);setText('pr-equipment',o.equipment);setText('pr-hatank',o.hatank);setText('pr-hectares',o.hectares);setText('pr-liters',o.liters);setText('pr-water',o.water);setText('pr-block',o.block);setText('pr-temperature',o.temperature);
@@ -229,7 +230,7 @@ $('pr-weather').innerHTML='';['SOLEADO','NUBLADO','CALIENTE','LLUVIOSO','VENTOSO
 }
 function previewPDF(){fillPaper();$('status').textContent='Vista previa del reporte';window.print()}
 function safeFilename(o){return 'Verger-Thompson-'+(o.date||today())+'-'+(o.operator||'reporte').replace(/[^a-z0-9_-]/gi,'_').slice(0,30)}
-async function shareReport(){const o=values();fillPaper(o);if(navigator.share){try{await navigator.share({title:'Verger Thompson - '+(o.date||''),text:'Reporte de fumigación de '+(o.orchard||'')+'; operador '+(o.operator||'')+'. Para compartir el PDF, primero elige “Vista previa / PDF” y guárdalo.'})}catch(e){}}else{alert('Para compartir el PDF: pulsa “Vista previa / PDF”, selecciona “Guardar como PDF” y después adjunta el archivo desde WhatsApp o correo.')} }
+async function shareReport(){const o=values();fillPaper(o);if(navigator.share){try{await navigator.share({title:'Verger Thompson - '+(o.date||''),text:'Reporte de fumigación de '+(o.orchard||'')+'; operador '+(o.operator||'')+'. Para compartir el PDF, primero elige “Vista previa / PDF” y guárdalo.'})}catch(e){}}else{uiAlert('Para compartir el PDF: pulsa “Vista previa / PDF”, selecciona “Guardar como PDF” y después adjunta el archivo desde WhatsApp o correo.')} }
 let appLanguage=localStorage.getItem('vergeThompsonLanguage')||'es';
 const translations={
  'Temperatura (°C)':'Temperature (°C)',
@@ -241,8 +242,8 @@ function toggleLanguage(){appLanguage=$('langToggle').value;localStorage.setItem
 function applyLanguage(){document.documentElement.lang=appLanguage==='fr'?'fr-CA':appLanguage;$('langToggle').value=appLanguage;$('menuToggle').textContent=tr('☰ Menú','☰ Menu');translateLabelNodes(appLanguage);translateTextNodes(appLanguage);renderSaved();$('temperature').placeholder=tr('Ej. 22','E.g. 22');$('orchard').placeholder=tr('Nombre de la huerta','Orchard name');$('operator').placeholder=tr('Escribe el nombre del operador','Enter operator name');const names={new:['＋ Nuevo reporte','＋ New report'],save:['Guardar reporte','Save report'],history:['Historial de reportes','Report history'],pdf:['Exportar a PDF','Export to PDF'],email:['Enviar por correo','Send by email'],whatsapp:['Enviar por WhatsApp','Send by WhatsApp'],export:['Exportar todos (respaldo)','Export all (backup)'],import:['Importar respaldo','Import backup']};document.querySelectorAll('[data-action]').forEach(b=>b.textContent=tr(...names[b.dataset.action]));$('status').textContent=tr('Reportes de fumigación','Spray Reports');}
 function toggleMenu(){const pop=$('menuPop');pop.classList.toggle('open');$('menuToggle').setAttribute('aria-expanded',pop.classList.contains('open')?'true':'false')}
 function menuAction(action){$('menuPop').classList.remove('open');$('menuToggle').setAttribute('aria-expanded','false');if(action==='new')newReport();if(action==='save')saveReport();if(action==='history')showSaved();if(action==='pdf')previewPDF();if(action==='export')exportBackup();if(action==='import')$('importFile').click()}
-function exportBackup(){const data={app:'Verger Thompson',version:1,exportedAt:new Date().toISOString(),reports:allReports()};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='Verger-Thompson-respaldo-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);alert(tr('Respaldo exportado. Guarda el archivo en un lugar seguro.','Backup exported. Save the file somewhere safe.'))}
-function importBackup(event){const file=event.target.files&&event.target.files[0];if(!file)return;const reader=new FileReader();reader.onload=()=>{try{const data=JSON.parse(reader.result);const incoming=Array.isArray(data)?data:data.reports;if(!Array.isArray(incoming))throw new Error('invalid');if(!confirm((tr('Se importarán ','Import '))+incoming.length+(tr(' reportes. Los reportes con el mismo ID se actualizarán. ¿Continuar?',' reports. Reports with matching IDs will be updated. Continue?'))))return;const map=new Map(allReports().map(o=>[o.id,o]));incoming.forEach((o,i)=>{if(o&&typeof o==='object'){if(!o.id)o.id='import-'+Date.now()+'-'+i;map.set(o.id,o)}});storeReports([...map.values()].sort((a,b)=>(b.savedAt||'').localeCompare(a.savedAt||'')));renderSaved();alert(tr('Respaldo importado correctamente.','Backup imported successfully.'))}catch(e){alert(tr('No se pudo leer el respaldo. Selecciona un archivo JSON válido de Verger Thompson.','Could not read backup. Select a valid Verger Thompson JSON file.'))}finally{$('importFile').value=''}};reader.readAsText(file)}
+function exportBackup(){const data={app:'Verger Thompson',version:1,exportedAt:new Date().toISOString(),reports:allReports()};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='Verger-Thompson-respaldo-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);uiAlert(tr('Respaldo exportado. Guarda el archivo en un lugar seguro.','Backup exported. Save the file somewhere safe.'))}
+function importBackup(event){const file=event.target.files&&event.target.files[0];if(!file)return;const reader=new FileReader();reader.onload=async()=>{try{const data=JSON.parse(reader.result);const incoming=Array.isArray(data)?data:data.reports;if(!Array.isArray(incoming))throw new Error('invalid');if(!await uiConfirm((tr('Se importarán ','Import '))+incoming.length+(tr(' reportes. Los reportes con el mismo ID se actualizarán. ¿Continuar?',' reports. Reports with matching IDs will be updated. Continue?'))))return;const map=new Map(allReports().map(o=>[o.id,o]));incoming.forEach((o,i)=>{if(o&&typeof o==='object'){if(!o.id)o.id='import-'+Date.now()+'-'+i;map.set(o.id,o)}});storeReports([...map.values()].sort((a,b)=>(b.savedAt||'').localeCompare(a.savedAt||'')));renderSaved();uiAlert(tr('Respaldo importado correctamente.','Backup imported successfully.'))}catch(e){uiAlert(tr('No se pudo leer el respaldo. Selecciona un archivo JSON válido de Verger Thompson.','Could not read backup. Select a valid Verger Thompson JSON file.'))}finally{$('importFile').value=''}};reader.readAsText(file)}
 
 $('date').value=today();renderSaved();hydrateLocalReports();
 applyLanguage();
@@ -251,13 +252,15 @@ let deferredInstallPrompt=null;
 const isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent);
 if(isIOS&&!navigator.standalone)$('installBtn').classList.remove('hidden');
 window.addEventListener('beforeinstallprompt',ev=>{ev.preventDefault();deferredInstallPrompt=ev;$('installBtn')?.classList.remove('hidden')});
-async function installApp(){if(!deferredInstallPrompt){if(isIOS){alert(tr('En iPhone: abre esta página en Safari, toca Compartir y elige “Agregar a inicio”.','On iPhone: open this page in Safari, tap Share and choose “Add to Home Screen”.'));return}alert('En Android, abre el menú ⋮ de Chrome y elige “Instalar aplicación” o “Añadir a pantalla de inicio”.');return}deferredInstallPrompt.prompt();await deferredInstallPrompt.userChoice;deferredInstallPrompt=null;$('installBtn')?.classList.add('hidden')}
+async function installApp(){if(!deferredInstallPrompt){if(isIOS){uiAlert(tr('En iPhone: abre esta página en Safari, toca Compartir y elige “Agregar a inicio”.','On iPhone: open this page in Safari, tap Share and choose “Add to Home Screen”.'));return}uiAlert('En Android, abre el menú ⋮ de Chrome y elige “Instalar aplicación” o “Añadir a pantalla de inicio”.');return}deferredInstallPrompt.prompt();await deferredInstallPrompt.userChoice;deferredInstallPrompt=null;$('installBtn')?.classList.add('hidden')}
 if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}))}
 
 </script>
 <script src="supabase.js"></script>
 <script src="config.js"></script>
 <script src="cloud.js"></script>
+<script src="fields.js"></script>
+<script src="exit.js"></script>
 <script src="jspdf.min.js"></script>
 <script src="pdf.js"></script>
 <script src="order-pdf.js"></script>
@@ -266,5 +269,7 @@ if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.se
 <script src="pdf.min.js"></script>
 <script src="preview.js"></script>
 <script src="suggest.js"></script>
+<script src="history.js"></script>
+<script src="draft.js"></script>
 </body>
 </html>
